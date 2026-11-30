@@ -97,4 +97,22 @@ describe('init', () => {
     expect(store.apikey).toEqual(fakeOWCreds.auth)
     expect(HttpExponentialBackoff).toHaveBeenCalledWith({ logLevel, logRetryAfterSeconds })
   })
+
+  test('migrateFromV3 is off by default', async () => {
+    const store = await stateLib.init({ ow: fakeOWCreds })
+    expect(store.legacyFallback).toBe(false)
+  })
+
+  test('migrateFromV3 from config', async () => {
+    const store = await stateLib.init({ ow: fakeOWCreds, migrateFromV3: true })
+    expect(store.legacyFallback).toBe(true)
+  })
+
+  test('migrateFromV3 from the AIO_STATE_MIGRATE_FROM_V3 env var, config takes precedence', async () => {
+    process.env.AIO_STATE_MIGRATE_FROM_V3 = 'true'
+    expect((await stateLib.init({ ow: fakeOWCreds })).legacyFallback).toBe(true)
+    expect((await stateLib.init({ ow: fakeOWCreds, migrateFromV3: false })).legacyFallback).toBe(false)
+    process.env.AIO_STATE_MIGRATE_FROM_V3 = 'false'
+    expect((await stateLib.init({ ow: fakeOWCreds })).legacyFallback).toBe(false)
+  })
 })

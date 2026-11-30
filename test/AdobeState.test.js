@@ -65,6 +65,7 @@ const wrapInFetchError = (status, body) => {
 const mockCLIEnv = jest.fn()
 
 jest.mock('@adobe/aio-lib-core-networking')
+jest.mock('../lib/legacy/CosmosLegacyStore')
 
 jest.mock('@adobe/aio-lib-env', () => {
   return {
@@ -931,4 +932,181 @@ test('log debug hides authorization header', async () => {
   await store.stats()
 
   expect(mockLogDebug).not.toHaveBeenCalledWith(expect.stringContaining(fakeCredentials.apikey))
+})
+
+describe('migrateFromV3 (legacy v3 store fallback)', () => {
+  let store, legacy, CosmosLegacyStore
+
+  const legacyItem = { id: 'valid-key', value: { a: 1 }, ttl: -1, _ts: 100, _etag: '"e1"' }
+  const methodsCalled = () => mockExponentialBackoff.mock.calls.map(([, opts]) => opts.method)
+
+  beforeEach(async () => {
+    // required here: other tests reset the module registry, and AdobeState requires this module lazily
+    CosmosLegacyStore = require('../lib/legacy/CosmosLegacyStore').CosmosLegacyStore
+    mockLogWarn.mockReset()
+    legacy = { read: jest.fn(), delete: jest.fn() }
+    CosmosLegacyStore.mockReset()
+    CosmosLegacyStore.mockImplementation(() => legacy)
+    store = await AdobeState.init({ ...fakeCredentials, migrateFromV3: true })
+  })
+
+  test('disabled by default: no legacy store is created', async () => {
+    const plain = await AdobeState.init(fakeCredentials)
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404))
+    await expect(plain.get('valid-key')).resolves.toBeUndefined()
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404))
+    await expect(plain.delete('valid-key')).resolves.toBeNull()
+    expect(CosmosLegacyStore).not.toHaveBeenCalled()
+  })
+
+  test('the legacy store is created once with the namespace credentials', async () => {
+    expect(store.getLegacyStore()).toBe(legacy)
+    expect(store.getLegacyStore()).toBe(legacy)
+    expect(CosmosLegacyStore).toHaveBeenCalledTimes(1)
+    expect(CosmosLegacyStore).toHaveBeenCalledWith({ namespace: fakeCredentials.namespace, apikey: fakeCredentials.apikey })
+  })
+
+  describe('get', () => {
+    test('a key found in v5 does not touch the legacy store', async () => {
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse('v5-value', { headersGet: () => '1000' }))
+      await expect(store.get('valid-key')).resolves.toEqual({ value: 'v5-value', expiration: new Date(1000).toISOString() })
+      expect(legacy.read).not.toHaveBeenCalled()
+    })
+
+    test('a key only in v3 is moved to v5 and returned', async () => {
+      legacy.read.mockResolvedValue(legacyItem)
+      legacy.delete.mockResolvedValue(true)
+      mockExponentialBackoff
+        .mockResolvedValueOnce(wrapInFetchError(404)) // GET
+        .mockResolvedValueOnce(wrapInFetchResponse('')) // PUT
+
+      const res = await store.get('valid-key')
+
+      expect(res).toEqual({ value: '{"a":1}', expiration: expect.any(String) })
+      expect(methodsCalled()).toEqual(['GET', 'PUT'])
+      expect(mockExponentialBackoff.mock.calls[1][0]).toEqual(expect.stringContaining(`ttl=${MAX_TTL_SECONDS}`))
+      expect(mockExponentialBackoff.mock.calls[1][0]).toEqual(expect.stringContaining('ifNotExists=true'))
+      expect(mockExponentialBackoff.mock.calls[1][1].body).toEqual('{"a":1}')
+      expect(legacy.delete).toHaveBeenCalledWith('valid-key', { etag: '"e1"' })
+    })
+
+    test('a key in neither store returns undefined', async () => {
+      legacy.read.mockResolvedValue(null)
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404))
+      await expect(store.get('valid-key')).resolves.toBeUndefined()
+      expect(methodsCalled()).toEqual(['GET'])
+    })
+
+    test('a key that cannot be migrated returns undefined and stays in v3', async () => {
+      legacy.read.mockResolvedValue({ ...legacyItem, value: '' })
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404))
+      await expect(store.get('valid-key')).resolves.toBeUndefined()
+      expect(legacy.delete).not.toHaveBeenCalled()
+    })
+
+    test('a key written to v5 in the meantime is read again from v5', async () => {
+      legacy.read.mockResolvedValueOnce(legacyItem)
+      legacy.delete.mockResolvedValue(true)
+      mockExponentialBackoff
+        .mockResolvedValueOnce(wrapInFetchError(404)) // GET
+        .mockResolvedValueOnce(wrapInFetchError(409, '{}')) // PUT ifNotExists, key exists
+        .mockResolvedValueOnce(wrapInFetchResponse('newer', { headersGet: () => '1000' })) // GET again
+
+      await expect(store.get('valid-key')).resolves.toEqual({ value: 'newer', expiration: new Date(1000).toISOString() })
+      expect(methodsCalled()).toEqual(['GET', 'PUT', 'GET'])
+      expect(legacy.delete).toHaveBeenCalledWith('valid-key', { etag: '"e1"' })
+    })
+
+    test('legacy store errors are logged and the key is reported as not found', async () => {
+      legacy.read.mockRejectedValue(new Error('cosmos down'))
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404))
+      await expect(store.get('valid-key')).resolves.toBeUndefined()
+      expect(mockLogWarn).toHaveBeenCalledWith(expect.stringContaining('cosmos down'))
+    })
+
+    test('a failed v5 write keeps the v3 item', async () => {
+      legacy.read.mockResolvedValue(legacyItem)
+      mockExponentialBackoff
+        .mockResolvedValueOnce(wrapInFetchError(404)) // GET
+        .mockResolvedValueOnce(wrapInFetchError(403, '{}')) // PUT, storage full
+      await expect(store.get('valid-key')).resolves.toBeUndefined()
+      expect(legacy.delete).not.toHaveBeenCalled()
+      expect(mockLogWarn).toHaveBeenCalled()
+    })
+  })
+
+  describe('delete', () => {
+    test.each([
+      ['in both stores', 200, true, 'valid-key'],
+      ['only in v5', 200, false, 'valid-key'],
+      ['only in v3', 404, true, 'valid-key'],
+      ['in neither store', 404, false, null]
+    ])('key %s', async (_, v5Status, legacyDeleted, expected) => {
+      mockExponentialBackoff.mockResolvedValue(v5Status === 200 ? wrapInFetchResponse('') : wrapInFetchError(404))
+      legacy.delete.mockResolvedValue(legacyDeleted)
+      await expect(store.delete('valid-key')).resolves.toEqual(expected)
+      expect(legacy.delete).toHaveBeenCalledWith('valid-key')
+    })
+
+    test('legacy store errors are thrown', async () => {
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse(''))
+      legacy.delete.mockRejectedValue(new Error('cosmos down'))
+      await expect(store.delete('valid-key')).rejects.toThrow('cosmos down')
+    })
+  })
+
+  describe('migrateFromV3()', () => {
+    beforeEach(() => {
+      legacy.queryPage = jest.fn().mockResolvedValue({
+        items: [legacyItem, { ...legacyItem, id: 'bad:key' }],
+        continuationToken: undefined
+      })
+      legacy.delete.mockResolvedValue(true)
+    })
+
+    test('works without migrateFromV3 in init and moves all keys', async () => {
+      const plain = await AdobeState.init(fakeCredentials)
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse('')) // PUT
+      const onProgress = jest.fn()
+
+      const report = await plain.migrateFromV3({ onProgress })
+
+      expect(report).toEqual(expect.objectContaining({ scanned: 2, migrated: 1, infiniteTtlCapped: 1 }))
+      expect(report.invalidKeys).toEqual([{ key: 'bad:key', reason: expect.any(String) }])
+      expect(methodsCalled()).toEqual(['PUT'])
+      expect(legacy.delete).toHaveBeenCalledWith('valid-key', { etag: '"e1"' })
+      expect(onProgress).toHaveBeenCalledWith(report)
+    })
+
+    test('passes options through', async () => {
+      const report = await store.migrateFromV3({ dryRun: true, concurrency: 2, pageSize: 50, maxDurationMs: 60000, continuationToken: 't1' })
+      expect(report.dryRun).toBe(true)
+      expect(report.done).toBe(true)
+      expect(legacy.queryPage).toHaveBeenCalledWith({ continuationToken: 't1', pageSize: 50 })
+      expect(mockExponentialBackoff).not.toHaveBeenCalled()
+    })
+
+    test('no options', async () => {
+      mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse('')) // PUT
+      const report = await store.migrateFromV3()
+      expect(report).toEqual(expect.objectContaining({ dryRun: false, migrated: 1 }))
+      expect(legacy.queryPage).toHaveBeenCalledWith({ continuationToken: undefined, pageSize: 100 })
+    })
+
+    test.each([
+      [{ dryRun: 'yes' }, 'must be boolean'],
+      [{ concurrency: 0 }, 'must be >= 1'],
+      [{ concurrency: 51 }, 'must be <= 50'],
+      [{ pageSize: 1.5 }, 'must be integer'],
+      [{ pageSize: 1001 }, 'must be <= 1000'],
+      [{ onProgress: 'nope' }, 'onProgress must be a function'],
+      [{ maxDurationMs: 0 }, 'must be >= 1'],
+      [{ maxDurationMs: 1.5 }, 'must be integer'],
+      [{ continuationToken: '' }, 'must NOT have fewer than 1 characters'],
+      [{ continuationToken: 1 }, 'must be string']
+    ])('invalid options %p', async (options, message) => {
+      await expect(store.migrateFromV3(options)).rejects.toThrow(message)
+      expect(legacy.queryPage).not.toHaveBeenCalled()
+    })
+  })
 })
