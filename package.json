@@ -41,6 +41,7 @@
   "devDependencies": {
     "@adobe/eslint-config-aio-lib-config": "^4.0.0",
     "@types/jest": "^29.5.0",
+    "aio-lib-state-v3": "npm:@adobe/aio-lib-state@^3.0.2",
     "codecov": "^3.6.1",
     "dotenv": "^16.3.1",
     "eslint": "^8.57.1",
