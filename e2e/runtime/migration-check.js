@@ -12,7 +12,8 @@ governing permissions and limitations under the License.
 
 /* ************* v3 to v5 migration check, runs as an I/O Runtime action *************
  * The v3 Cosmos DB only accepts connections from I/O Runtime, so the v3 to v5 migration can't be tested from a laptop.
- * This action runs the same scenarios as migration.e2e.js inside Runtime and returns one result per check.
+ * This action seeds data with the real v3 library, checks migration on read and the bulk migration, and returns one
+ * result per check.
  * See e2e.md for how to deploy and invoke it.
  */
 
