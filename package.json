@@ -62,7 +62,9 @@
     "@adobe/aio-lib-core-errors": "^4",
     "@adobe/aio-lib-core-logging": "^3",
     "@adobe/aio-lib-core-networking": "^5",
+    "@adobe/aio-lib-core-tvm": "^4",
     "@adobe/aio-lib-env": "^3",
+    "@azure/cosmos": "~4.9.2",
     "ajv": "^8.12.0",
     "lodash.clonedeep": "^4.5.0"
   }
