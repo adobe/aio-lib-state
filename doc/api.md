@@ -284,4 +284,5 @@ Adobe State lib custom errors.
 | ERROR_UNAUTHORIZED | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when the credentials are unauthorized to access the resource |
 | ERROR_INTERNAL | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when an unknown error is thrown by the underlying DB provider or TVM server for credential exchange. More details can be found in `e.sdkDetails._internal`. |
 | ERROR_REQUEST_RATE_TOO_HIGH | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when the request rate for accessing state is too high. |
+| ERROR_LEGACY_STORE | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when the legacy v3 store (Cosmos DB) or its credential service fails during a v3 to v5 migration. More details can be found in `e.sdkDetails._internal`. |
 
