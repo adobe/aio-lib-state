@@ -38,6 +38,37 @@
 <dt><a href="#AdobeStateGetReturnValue">AdobeStateGetReturnValue</a> : <code>object</code></dt>
 <dd><p>AdobeState get return object</p>
 </dd>
+<dt><a href="#AdobeStateV2StringMatch">AdobeStateV2StringMatch</a> : <code>object</code></dt>
+<dd><p>Atomic comparison against a complete string.</p>
+</dd>
+<dt><a href="#AdobeStateV2HashMatch">AdobeStateV2HashMatch</a> : <code>object</code></dt>
+<dd><p>Atomic comparison against a complete hash.</p>
+</dd>
+<dt><a href="#AdobeStateV2FieldsMatch">AdobeStateV2FieldsMatch</a> : <code>object</code></dt>
+<dd><p>Atomic comparison against selected hash fields.</p>
+</dd>
+<dt><a href="#AdobeStateV2HashCondition">AdobeStateV2HashCondition</a> : <code><a href="#AdobeStateV2HashMatch">AdobeStateV2HashMatch</a></code> | <code><a href="#AdobeStateV2FieldsMatch">AdobeStateV2FieldsMatch</a></code></dt>
+<dd><p>Hash comparison condition.</p>
+</dd>
+<dt><a href="#AdobeStatePutV2StringInput">AdobeStatePutV2StringInput</a> : <code>object</code></dt>
+<dd><p>V2 string replacement and optional write condition.</p>
+</dd>
+<dt><a href="#AdobeStatePutV2HashInput">AdobeStatePutV2HashInput</a> : <code>object</code></dt>
+<dd><p>V2 hash replacement and optional write condition.</p>
+</dd>
+<dt><a href="#AdobeStatePutV2Input">AdobeStatePutV2Input</a> : <code><a href="#AdobeStatePutV2StringInput">AdobeStatePutV2StringInput</a></code> | <code><a href="#AdobeStatePutV2HashInput">AdobeStatePutV2HashInput</a></code></dt>
+<dd><p>V2 replacement value and write options. Only one of ifExists, ifNotExists,
+or ifMatches may be supplied, even when a boolean option is false.</p>
+</dd>
+<dt><a href="#AdobeStateGetV2StringReturnValue">AdobeStateGetV2StringReturnValue</a> : <code>object</code></dt>
+<dd><p>V2 string read result.</p>
+</dd>
+<dt><a href="#AdobeStateGetV2HashReturnValue">AdobeStateGetV2HashReturnValue</a> : <code>object</code></dt>
+<dd><p>V2 hash read result.</p>
+</dd>
+<dt><a href="#AdobeStateGetV2ReturnValue">AdobeStateGetV2ReturnValue</a> : <code><a href="#AdobeStateGetV2StringReturnValue">AdobeStateGetV2StringReturnValue</a></code> | <code><a href="#AdobeStateGetV2HashReturnValue">AdobeStateGetV2HashReturnValue</a></code></dt>
+<dd><p>V2 read result including an ISO-8601 expiration time.</p>
+</dd>
 <dt><a href="#OpenWhiskCredentials">OpenWhiskCredentials</a> : <code>object</code></dt>
 <dd><p>An object holding the OpenWhisk credentials</p>
 </dd>
@@ -60,6 +91,8 @@ Cloud State Management
     * *[.getRegionalEndpoint(endpoint, region)](#AdobeState+getRegionalEndpoint) ⇒ <code>string</code>*
     * *[.get(key)](#AdobeState+get) ⇒ [<code>Promise.&lt;AdobeStateGetReturnValue&gt;</code>](#AdobeStateGetReturnValue)*
     * *[.put(key, value, [options])](#AdobeState+put) ⇒ <code>Promise.&lt;(string\|null)&gt;</code>*
+    * *[.getV2(key)](#AdobeState+getV2) ⇒ <code>Promise.&lt;(AdobeStateGetV2ReturnValue\|undefined)&gt;</code>*
+    * *[.putV2(key, input)](#AdobeState+putV2) ⇒ <code>Promise.&lt;(string\|null)&gt;</code>*
     * *[.delete(key)](#AdobeState+delete) ⇒ <code>Promise.&lt;(string\|null)&gt;</code>*
     * *[.deleteAll(options)](#AdobeState+deleteAll) ⇒ <code>Promise.&lt;{keys: number}&gt;</code>*
     * *[.any()](#AdobeState+any) ⇒ <code>Promise.&lt;boolean&gt;</code>*
@@ -106,6 +139,39 @@ Creates or updates a state key-value pair
 | key | <code>string</code> | state key identifier |
 | value | <code>string</code> | state value |
 | [options] | [<code>AdobeStatePutOptions</code>](#AdobeStatePutOptions) | put options |
+
+<a name="AdobeState+getV2"></a>
+
+### *adobeState.getV2(key) ⇒ <code>Promise.&lt;(AdobeStateGetV2ReturnValue\|undefined)&gt;</code>*
+Retrieves a string or hash using the V2 API.
+Returns undefined if the key does not exist. Requires a V2-capable service.
+
+**Kind**: instance method of [<code>AdobeState</code>](#AdobeState)  
+**Returns**: <code>Promise.&lt;(AdobeStateGetV2ReturnValue\|undefined)&gt;</code> - typed value and expiration  
+
+| Param | Type | Description |
+| --- | --- | --- |
+| key | <code>string</code> | state key identifier |
+
+<a name="AdobeState+putV2"></a>
+
+### *adobeState.putV2(key, input) ⇒ <code>Promise.&lt;(string\|null)&gt;</code>*
+Replaces an entire string or hash using the V2 API.
+Strings must be nonempty valid Unicode. Hashes contain 1-100 string fields;
+field names are 1-256 UTF-8 bytes. The value (including hash field names)
+and each comparison are limited to 1 MiB of UTF-8 text.
+TTL defaults to 24 hours when omitted or zero; maximum is MAX_TTL.
+ifMatches supports whole-value equality or selected hash-field equality,
+but a successful write always replaces the entire value, never merges it.
+Requires a V2-capable service; existing keys cannot change type.
+
+**Kind**: instance method of [<code>AdobeState</code>](#AdobeState)  
+**Returns**: <code>Promise.&lt;(string\|null)&gt;</code> - key on success, or null when the write condition is not met  
+
+| Param | Type | Description |
+| --- | --- | --- |
+| key | <code>string</code> | state key identifier |
+| input | [<code>AdobeStatePutV2Input</code>](#AdobeStatePutV2Input) | typed value and optional TTL/write condition |
 
 <a name="AdobeState+delete"></a>
 
@@ -240,6 +306,126 @@ AdobeState get return object
 | expiration | <code>string</code> | the ISO-8601 date string of the expiration time for the key-value pair |
 | value | <code>string</code> | the value set by put |
 
+<a name="AdobeStateV2StringMatch"></a>
+
+## AdobeStateV2StringMatch : <code>object</code>
+Atomic comparison against a complete string.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| kind | <code>&#x27;valueEquals&#x27;</code> | comparison kind |
+| expectedValue | <code>string</code> | complete expected string |
+
+<a name="AdobeStateV2HashMatch"></a>
+
+## AdobeStateV2HashMatch : <code>object</code>
+Atomic comparison against a complete hash.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| kind | <code>&#x27;valueEquals&#x27;</code> | comparison kind |
+| expectedValue | <code>Record.&lt;string, string&gt;</code> | complete expected hash |
+
+<a name="AdobeStateV2FieldsMatch"></a>
+
+## AdobeStateV2FieldsMatch : <code>object</code>
+Atomic comparison against selected hash fields.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| kind | <code>&#x27;fieldsEqual&#x27;</code> | comparison kind |
+| expectedFields | <code>Record.&lt;string, string&gt;</code> | expected hash field values |
+
+<a name="AdobeStateV2HashCondition"></a>
+
+## AdobeStateV2HashCondition : [<code>AdobeStateV2HashMatch</code>](#AdobeStateV2HashMatch) \| [<code>AdobeStateV2FieldsMatch</code>](#AdobeStateV2FieldsMatch)
+Hash comparison condition.
+
+**Kind**: global typedef  
+<a name="AdobeStatePutV2StringInput"></a>
+
+## AdobeStatePutV2StringInput : <code>object</code>
+V2 string replacement and optional write condition.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| type | <code>&#x27;string&#x27;</code> | stored value type |
+| value | <code>string</code> | nonempty Unicode text |
+| [ttl] | <code>number</code> | TTL in seconds; omitted or zero defaults to 24 hours |
+| [ifExists] | <code>boolean</code> | write only if the key exists |
+| [ifNotExists] | <code>boolean</code> | write only if the key does not exist |
+| [ifMatches] | [<code>AdobeStateV2StringMatch</code>](#AdobeStateV2StringMatch) | compare the complete string |
+
+<a name="AdobeStatePutV2HashInput"></a>
+
+## AdobeStatePutV2HashInput : <code>object</code>
+V2 hash replacement and optional write condition.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| type | <code>&#x27;hash&#x27;</code> | stored value type |
+| value | <code>Record.&lt;string, string&gt;</code> | flat hash of string fields and values |
+| [ttl] | <code>number</code> | TTL in seconds; omitted or zero defaults to 24 hours |
+| [ifExists] | <code>boolean</code> | write only if the key exists |
+| [ifNotExists] | <code>boolean</code> | write only if the key does not exist |
+| [ifMatches] | [<code>AdobeStateV2HashCondition</code>](#AdobeStateV2HashCondition) | compare the complete hash or selected fields |
+
+<a name="AdobeStatePutV2Input"></a>
+
+## AdobeStatePutV2Input : [<code>AdobeStatePutV2StringInput</code>](#AdobeStatePutV2StringInput) \| [<code>AdobeStatePutV2HashInput</code>](#AdobeStatePutV2HashInput)
+V2 replacement value and write options. Only one of ifExists, ifNotExists,
+or ifMatches may be supplied, even when a boolean option is false.
+
+**Kind**: global typedef  
+<a name="AdobeStateGetV2StringReturnValue"></a>
+
+## AdobeStateGetV2StringReturnValue : <code>object</code>
+V2 string read result.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| type | <code>&#x27;string&#x27;</code> | stored value type |
+| value | <code>string</code> | stored string |
+| expiration | <code>string</code> | ISO-8601 expiration time |
+
+<a name="AdobeStateGetV2HashReturnValue"></a>
+
+## AdobeStateGetV2HashReturnValue : <code>object</code>
+V2 hash read result.
+
+**Kind**: global typedef  
+**Properties**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| type | <code>&#x27;hash&#x27;</code> | stored value type |
+| value | <code>Record.&lt;string, string&gt;</code> | stored hash fields and values |
+| expiration | <code>string</code> | ISO-8601 expiration time |
+
+<a name="AdobeStateGetV2ReturnValue"></a>
+
+## AdobeStateGetV2ReturnValue : [<code>AdobeStateGetV2StringReturnValue</code>](#AdobeStateGetV2StringReturnValue) \| [<code>AdobeStateGetV2HashReturnValue</code>](#AdobeStateGetV2HashReturnValue)
+V2 read result including an ISO-8601 expiration time.
+
+**Kind**: global typedef  
 <a name="OpenWhiskCredentials"></a>
 
 ## OpenWhiskCredentials : <code>object</code>
@@ -284,4 +470,6 @@ Adobe State lib custom errors.
 | ERROR_UNAUTHORIZED | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when the credentials are unauthorized to access the resource |
 | ERROR_INTERNAL | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when an unknown error is thrown by the underlying DB provider or TVM server for credential exchange. More details can be found in `e.sdkDetails._internal`. |
 | ERROR_REQUEST_RATE_TOO_HIGH | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when the request rate for accessing state is too high. |
+| ERROR_TYPE_MISMATCH | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when a V2 operation encounters an incompatible stored value type. |
+| ERROR_QUOTA_EXCEEDED | [<code>AdobeStateLibError</code>](#AdobeStateLibError) | this error is thrown when a V2 write exceeds the storage byte or key quota. |
 

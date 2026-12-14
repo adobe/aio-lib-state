@@ -40,6 +40,112 @@ export type AdobeStateGetReturnValue = {
 };
 
 /**
+ * Atomic comparison against a complete string.
+ * @property kind - comparison kind
+ * @property expectedValue - complete expected string
+ */
+export type AdobeStateV2StringMatch = {
+    kind: 'valueEquals';
+    expectedValue: string;
+};
+
+/**
+ * Atomic comparison against a complete hash.
+ * @property kind - comparison kind
+ * @property expectedValue - complete expected hash
+ */
+export type AdobeStateV2HashMatch = {
+    kind: 'valueEquals';
+    expectedValue: Record<string, string>;
+};
+
+/**
+ * Atomic comparison against selected hash fields.
+ * @property kind - comparison kind
+ * @property expectedFields - expected hash field values
+ */
+export type AdobeStateV2FieldsMatch = {
+    kind: 'fieldsEqual';
+    expectedFields: Record<string, string>;
+};
+
+/**
+ * Hash comparison condition.
+ */
+export type AdobeStateV2HashCondition = AdobeStateV2HashMatch | AdobeStateV2FieldsMatch;
+
+/**
+ * V2 string replacement and optional write condition.
+ * @property type - stored value type
+ * @property value - nonempty Unicode text
+ * @property [ttl] - TTL in seconds; omitted or zero defaults to 24 hours
+ * @property [ifExists] - write only if the key exists
+ * @property [ifNotExists] - write only if the key does not exist
+ * @property [ifMatches] - compare the complete string
+ */
+export type AdobeStatePutV2StringInput = {
+    type: 'string';
+    value: string;
+    ttl?: number;
+    ifExists?: boolean;
+    ifNotExists?: boolean;
+    ifMatches?: AdobeStateV2StringMatch;
+};
+
+/**
+ * V2 hash replacement and optional write condition.
+ * @property type - stored value type
+ * @property value - flat hash of string fields and values
+ * @property [ttl] - TTL in seconds; omitted or zero defaults to 24 hours
+ * @property [ifExists] - write only if the key exists
+ * @property [ifNotExists] - write only if the key does not exist
+ * @property [ifMatches] - compare the complete hash or selected fields
+ */
+export type AdobeStatePutV2HashInput = {
+    type: 'hash';
+    value: Record<string, string>;
+    ttl?: number;
+    ifExists?: boolean;
+    ifNotExists?: boolean;
+    ifMatches?: AdobeStateV2HashCondition;
+};
+
+/**
+ * V2 replacement value and write options. Only one of ifExists, ifNotExists,
+ * or ifMatches may be supplied, even when a boolean option is false.
+ */
+export type AdobeStatePutV2Input = AdobeStatePutV2StringInput | AdobeStatePutV2HashInput;
+
+/**
+ * V2 string read result.
+ * @property type - stored value type
+ * @property value - stored string
+ * @property expiration - ISO-8601 expiration time
+ */
+export type AdobeStateGetV2StringReturnValue = {
+    type: 'string';
+    value: string;
+    expiration: string;
+};
+
+/**
+ * V2 hash read result.
+ * @property type - stored value type
+ * @property value - stored hash fields and values
+ * @property expiration - ISO-8601 expiration time
+ */
+export type AdobeStateGetV2HashReturnValue = {
+    type: 'hash';
+    value: Record<string, string>;
+    expiration: string;
+};
+
+/**
+ * V2 read result including an ISO-8601 expiration time.
+ */
+export type AdobeStateGetV2ReturnValue = AdobeStateGetV2StringReturnValue | AdobeStateGetV2HashReturnValue;
+
+/**
  * Cloud State Management
  */
 export class AdobeState {
@@ -66,6 +172,27 @@ export class AdobeState {
      *   condition was not met and the value was not written.
      */
     put(key: string, value: string, options?: AdobeStatePutOptions): Promise<string | null>;
+    /**
+     * Retrieves a string or hash using the V2 API.
+     * Returns undefined if the key does not exist. Requires a V2-capable service.
+     * @param key - state key identifier
+     * @returns typed value and expiration
+     */
+    getV2(key: string): Promise<AdobeStateGetV2ReturnValue | undefined>;
+    /**
+     * Replaces an entire string or hash using the V2 API.
+     * Strings must be nonempty valid Unicode. Hashes contain 1-100 string fields;
+     * field names are 1-256 UTF-8 bytes. The value (including hash field names)
+     * and each comparison are limited to 1 MiB of UTF-8 text.
+     * TTL defaults to 24 hours when omitted or zero; maximum is MAX_TTL.
+     * ifMatches supports whole-value equality or selected hash-field equality,
+     * but a successful write always replaces the entire value, never merges it.
+     * Requires a V2-capable service; existing keys cannot change type.
+     * @param key - state key identifier
+     * @param input - typed value and optional TTL/write condition
+     * @returns key on success, or null when the write condition is not met
+     */
+    putV2(key: string, input: AdobeStatePutV2Input): Promise<string | null>;
     /**
      * Deletes a state key-value pair
      * @param key - state key identifier
@@ -136,6 +263,8 @@ export type AdobeStateLibError = {
  * @property ERROR_INTERNAL - this error is thrown when an unknown error is thrown by the underlying
  * DB provider or TVM server for credential exchange. More details can be found in `e.sdkDetails._internal`.
  * @property ERROR_REQUEST_RATE_TOO_HIGH - this error is thrown when the request rate for accessing state is too high.
+ * @property ERROR_TYPE_MISMATCH - this error is thrown when a V2 operation encounters an incompatible stored value type.
+ * @property ERROR_QUOTA_EXCEEDED - this error is thrown when a V2 write exceeds the storage byte or key quota.
  */
 export type AdobeStateLibErrors = {
     ERROR_BAD_ARGUMENT: AdobeStateLibError;
@@ -145,6 +274,8 @@ export type AdobeStateLibErrors = {
     ERROR_UNAUTHORIZED: AdobeStateLibError;
     ERROR_INTERNAL: AdobeStateLibError;
     ERROR_REQUEST_RATE_TOO_HIGH: AdobeStateLibError;
+    ERROR_TYPE_MISMATCH: AdobeStateLibError;
+    ERROR_QUOTA_EXCEEDED: AdobeStateLibError;
 };
 
 /**

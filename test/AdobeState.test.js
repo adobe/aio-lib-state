@@ -420,6 +420,211 @@ describe('put', () => {
   })
 })
 
+describe('V2 typed values', () => {
+  let store
+  const expiry = '1707445350000'
+  const endpoint = 'https://storage-state-amer.app-builder.adp.adobe.io/v2/containers/some-namespace/data/account'
+
+  beforeEach(async () => {
+    store = await AdobeState.init(fakeCredentials)
+  })
+
+  test.each([
+    { type: 'string', value: 'hello 🌍' },
+    { type: 'string', value: '' },
+    { type: 'hash', value: JSON.parse('{"__proto__":"safe","constructor":"","name":"Alice"}') }
+  ])('getV2 preserves the typed response: $type', async body => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse(JSON.stringify(body), {
+      headersGet: () => expiry
+    }))
+    await expect(store.getV2('account')).resolves.toEqual({
+      ...body,
+      expiration: new Date(Number(expiry)).toISOString()
+    })
+    expect(mockExponentialBackoff).toHaveBeenCalledWith(endpoint, {
+      method: 'GET',
+      headers: { Authorization: store.basicAuthHeader }
+    })
+  })
+
+  test('getV2 returns undefined for missing keys', async () => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(404, '{}'))
+    await expect(store.getV2('missing')).resolves.toBeUndefined()
+  })
+
+  test.each([undefined, null, 123, '', 'bad/key', 'x'.repeat(1025)])('getV2 rejects invalid key %p before a request', async key => {
+    await expect(store.getV2(key)).rejects.toMatchObject({ code: 'ERROR_BAD_ARGUMENT' })
+    expect(mockExponentialBackoff).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { type: 'string', value: 'hello' },
+    { type: 'string', value: '\n'.repeat(1024 * 1024), ttl: 0 },
+    { type: 'hash', value: { balance: '100', empty: '' }, ttl: MAX_TTL_SECONDS },
+    { type: 'hash', value: { ['é'.repeat(128)]: '✓' }, ttl: 60 },
+    { type: 'hash', value: JSON.parse('{"__proto__":"safe","constructor":"value"}') },
+    { type: 'string', value: 'new', ifExists: true },
+    { type: 'string', value: 'new', ifNotExists: true },
+    { type: 'string', value: 'new', ifExists: false },
+    { type: 'string', value: 'new', ifNotExists: false },
+    { type: 'string', value: 'new', ifMatches: { kind: 'valueEquals', expectedValue: 'old' } },
+    { type: 'hash', value: { a: 'new' }, ifMatches: { kind: 'valueEquals', expectedValue: { a: 'old', b: '' } } },
+    { type: 'hash', value: { a: 'new' }, ifMatches: { kind: 'fieldsEqual', expectedFields: { a: 'old' } } }
+  ])('putV2 sends a JSON replacement with options in the body %#', async input => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse(''))
+    await expect(store.putV2('account', input)).resolves.toBe('account')
+    expect(mockExponentialBackoff).toHaveBeenCalledWith(endpoint, {
+      method: 'PUT',
+      headers: { Authorization: store.basicAuthHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify(input)
+    })
+  })
+
+  test.each([
+    undefined, null, [], {},
+    { type: 'unknown', value: 'x' },
+    { type: 'string' },
+    { type: 'string', value: '' },
+    { type: 'string', value: 1 },
+    { type: 'string', value: { a: '1' } },
+    { type: 'hash', value: 'text' },
+    { type: 'hash', value: {} },
+    { type: 'hash', value: [] },
+    { type: 'hash', value: null },
+    { type: 'hash', value: { a: 1 } },
+    { type: 'hash', value: { a: { b: 'nested' } } },
+    { type: 'hash', value: { a: undefined } },
+    { type: 'hash', value: { '': 'empty field' } },
+    { type: 'hash', value: { ['a'.repeat(257)]: 'too long' } },
+    { type: 'hash', value: { ['é'.repeat(129)]: 'too many bytes' } },
+    { type: 'hash', value: Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`f${i}`, 'x'])) },
+    { type: 'string', value: '\ud800' },
+    { type: 'hash', value: { '\udc00': 'invalid name' } },
+    { type: 'hash', value: { a: '\ud800' } },
+    { type: 'string', value: 'x', ttl: -1 },
+    { type: 'string', value: 'x', ttl: MAX_TTL_SECONDS + 1 },
+    { type: 'string', value: 'x', ttl: 1.5 },
+    { type: 'string', value: 'x', ttl: '60' },
+    { type: 'string', value: 'x', ifExists: 'true' },
+    { type: 'string', value: 'x', ifExists: false, ifNotExists: false },
+    { type: 'string', value: 'x', ifExists: true, ifNotExists: true },
+    { type: 'string', value: 'x', extra: true },
+    { type: 'string', value: 'x', ifMatches: null },
+    { type: 'string', value: 'x', ifMatches: {} },
+    { type: 'string', value: 'x', ifMatches: { kind: 'unknown', expectedValue: 'x' } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: '' } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: {} } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: { a: 'x' } } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'fieldsEqual', expectedFields: { a: 'x' } } },
+    { type: 'hash', value: { a: 'x' }, ifMatches: { kind: 'valueEquals', expectedValue: 'x' } },
+    { type: 'hash', value: { a: 'x' }, ifMatches: { kind: 'fieldsEqual', expectedFields: {} } },
+    { type: 'hash', value: { a: 'x' }, ifMatches: { kind: 'fieldsEqual', expectedFields: { a: 1 } } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: 'x', extra: true } },
+    { type: 'string', value: 'x', ifExists: false, ifMatches: { kind: 'valueEquals', expectedValue: 'x' } },
+    { type: 'string', value: 'x', ifNotExists: true, ifMatches: { kind: 'valueEquals', expectedValue: 'x' } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: '\ud800' } }
+  ])('putV2 rejects invalid input without coercion %#', async input => {
+    await expect(store.putV2('account', input)).rejects.toMatchObject({ code: 'ERROR_BAD_ARGUMENT' })
+    expect(mockExponentialBackoff).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { type: 'string', value: 'é'.repeat(512 * 1024 + 1) },
+    { type: 'hash', value: { a: 'x'.repeat(1024 * 1024) } },
+    { type: 'string', value: 'x', ifMatches: { kind: 'valueEquals', expectedValue: 'x'.repeat(1024 * 1024 + 1) } },
+    { type: 'hash', value: { a: 'x' }, ifMatches: { kind: 'fieldsEqual', expectedFields: { a: 'x'.repeat(1024 * 1024) } } }
+  ])('putV2 enforces logical UTF-8 byte limits for values and comparisons %#', async input => {
+    await expect(store.putV2('account', input)).rejects.toMatchObject({ code: 'ERROR_PAYLOAD_TOO_LARGE' })
+    expect(mockExponentialBackoff).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    { ifExists: true },
+    { ifNotExists: true },
+    { ifMatches: { kind: 'valueEquals', expectedValue: 'old' } }
+  ])('putV2 returns null only for an unmet write condition: %p', async condition => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(409, '{"code":"CONDITION_NOT_MET"}'))
+    await expect(store.putV2('account', { type: 'string', value: 'new', ...condition })).resolves.toBeNull()
+  })
+
+  test.each([
+    [400, '{"code":"INVALID_TYPED_VALUE"}', 'ERROR_BAD_REQUEST'],
+    [401, '{}', 'ERROR_UNAUTHORIZED'],
+    [403, '{"code":"OUT_OF_MEMORY"}', 'ERROR_QUOTA_EXCEEDED'],
+    [403, '{"code":"OUT_OF_KEYS"}', 'ERROR_QUOTA_EXCEEDED'],
+    [403, '{}', 'ERROR_BAD_CREDENTIALS'],
+    [404, '{}', 'ERROR_BAD_REQUEST'],
+    [409, '{"code":"TYPE_MISMATCH"}', 'ERROR_TYPE_MISMATCH'],
+    [409, '{"code":"CONDITION_NOT_MET"}', 'ERROR_BAD_REQUEST'],
+    [409, '{"code":"UNKNOWN_CONFLICT"}', 'ERROR_BAD_REQUEST'],
+    [409, 'not JSON', 'ERROR_BAD_REQUEST'],
+    [409, 'null', 'ERROR_BAD_REQUEST'],
+    [413, '{}', 'ERROR_PAYLOAD_TOO_LARGE'],
+    [415, '{}', 'ERROR_BAD_REQUEST'],
+    [422, '{}', 'ERROR_BAD_REQUEST'],
+    [429, '{}', 'ERROR_REQUEST_RATE_TOO_HIGH'],
+    [500, 'backend failed', 'ERROR_INTERNAL']
+  ])('putV2 surfaces HTTP %i with body %s as %s, never false success', async (status, body, code) => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(status, body))
+    await expect(store.putV2('account', { type: 'string', value: 'private value' })).rejects.toMatchObject({
+      code,
+      sdkDetails: expect.objectContaining({ requestId: 'fake-req-id' })
+    })
+    expect(JSON.stringify(mockLogError.mock.calls)).not.toContain('private value')
+  })
+
+  test('putV2 does not hide a type mismatch behind an existence condition', async () => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(409, '{"code":"TYPE_MISMATCH"}'))
+    await expect(store.putV2('account', { type: 'string', value: 'x', ifNotExists: true })).rejects.toMatchObject({
+      code: 'ERROR_TYPE_MISMATCH',
+      sdkDetails: expect.objectContaining({ serviceCode: 'TYPE_MISMATCH' })
+    })
+  })
+
+  test('getV2 throws on incompatible stored types', async () => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(409, '{"code":"TYPE_MISMATCH"}'))
+    await expect(store.getV2('account')).rejects.toMatchObject({ code: 'ERROR_TYPE_MISMATCH' })
+  })
+
+  test.each(['get', 'put'])('legacy %s reports hashes as incompatible instead of returning missing or success', async operation => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(409, '{"code":"TYPE_MISMATCH"}'))
+    await expect(store[operation]('account', 'replacement')).rejects.toMatchObject({ code: 'ERROR_TYPE_MISMATCH' })
+  })
+
+  test('legacy existence conditions still handle a conflict without a JSON body', async () => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchError(409, ''))
+    await expect(store.put('account', 'value', { ifNotExists: true })).resolves.toBeNull()
+  })
+
+  test('V2 uses the configured regional endpoint and path prefix', async () => {
+    store = await AdobeState.init({ ...fakeCredentials, region: 'emea' })
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse(''))
+    await store.putV2('account', { type: 'string', value: 'x' })
+    expect(mockExponentialBackoff.mock.calls[0][0]).toBe(endpoint.replace('-amer.', '-emea.'))
+    store.endpoint = 'http://localhost:3000/prefix'
+    await store.putV2('account', { type: 'string', value: 'x' })
+    expect(mockExponentialBackoff.mock.calls[1][0]).toBe('http://localhost:3000/prefix/v2/containers/some-namespace/data/account')
+  })
+
+  test('putV2 does not log customer values or comparison values', async () => {
+    mockExponentialBackoff.mockResolvedValue(wrapInFetchResponse(''))
+    await store.putV2('account', {
+      type: 'hash',
+      value: { name: 'private replacement' },
+      ifMatches: { kind: 'valueEquals', expectedValue: { name: 'private comparison' } }
+    })
+    const logs = JSON.stringify(mockLogDebug.mock.calls)
+    expect(logs).not.toContain('private replacement')
+    expect(logs).not.toContain('private comparison')
+    expect(logs).not.toContain(store.basicAuthHeader)
+  })
+
+  test('V2 propagates network errors through the existing retry wrapper', async () => {
+    mockExponentialBackoff.mockRejectedValue(new Error('network unavailable'))
+    await expect(store.putV2('account', { type: 'string', value: 'x' })).rejects.toThrow('network unavailable')
+  })
+})
+
 describe('delete', () => {
   let store
 
