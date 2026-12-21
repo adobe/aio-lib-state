@@ -53,6 +53,9 @@ export class AdobeState {
     /**
      * Retrieves the state value for given key.
      * If the key doesn't exist returns undefined.
+     *
+     * When initialized with `migrateFromV3: true`, a key that doesn't exist is looked up in the legacy v3 store
+     * (Cosmos DB). If found there, it is moved to this store and returned.
      * @param key - state key identifier
      * @returns get response holding value and additional info
      */
@@ -68,6 +71,8 @@ export class AdobeState {
     put(key: string, value: string, options?: AdobeStatePutOptions): Promise<string | null>;
     /**
      * Deletes a state key-value pair
+     *
+     * When initialized with `migrateFromV3: true`, the key is also deleted from the legacy v3 store (Cosmos DB).
      * @param key - state key identifier
      * @returns key of deleted state or `null` if state does not exist
      */
@@ -176,6 +181,9 @@ export type OpenWhiskCredentials = {
  * @param [config.region] - optional region to use, accepted values: `amer` (default), `emea`, `apac`, `aus`
  * @param [config.logLevel] - optional log level for the HttpExponentialBackoff instance
  * @param [config.logRetryAfterSeconds] - Defaults to 10. if the request has to retry because of a 429, it will log the retry attempt as a warning if the Retry-After value is greater than this number. Set to 0 to disable.
+ * @param [config.migrateFromV3] - Defaults to false, or to true if the `AIO_STATE_MIGRATE_FROM_V3` environment
+ * variable is set to `true`. When enabled, `get` moves keys that are only found in the legacy v3 store (Cosmos DB) to
+ * this store, and `delete` also deletes keys in the legacy v3 store.
  * @returns An AdobeState instance
  */
 export function init(config?: {
@@ -183,5 +191,6 @@ export function init(config?: {
     region?: string;
     logLevel?: string;
     logRetryAfterSeconds?: number;
+    migrateFromV3?: boolean;
 }): Promise<AdobeState>;
 

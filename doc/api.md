@@ -85,6 +85,9 @@ Gets the regional endpoint for an endpoint.
 Retrieves the state value for given key.
 If the key doesn't exist returns undefined.
 
+When initialized with `migrateFromV3: true`, a key that doesn't exist is looked up in the legacy v3 store
+(Cosmos DB). If found there, it is moved to this store and returned.
+
 **Kind**: instance method of [<code>AdobeState</code>](#AdobeState)  
 **Returns**: [<code>Promise.&lt;AdobeStateGetReturnValue&gt;</code>](#AdobeStateGetReturnValue) - get response holding value and additional info  
 
@@ -111,6 +114,8 @@ Creates or updates a state key-value pair
 
 ### *adobeState.delete(key) ⇒ <code>Promise.&lt;(string\|null)&gt;</code>*
 Deletes a state key-value pair
+
+When initialized with `migrateFromV3: true`, the key is also deleted from the legacy v3 store (Cosmos DB).
 
 **Kind**: instance method of [<code>AdobeState</code>](#AdobeState)  
 **Returns**: <code>Promise.&lt;(string\|null)&gt;</code> - key of deleted state or `null` if state does not exist  
@@ -198,6 +203,7 @@ OpenWhisk credentials can also be read from environment variables `__OW_NAMESPAC
 | [config.region] | <code>string</code> | optional region to use, accepted values: `amer` (default), `emea`, `apac`, `aus` |
 | [config.logLevel] | <code>string</code> | optional log level for the HttpExponentialBackoff instance |
 | [config.logRetryAfterSeconds] | <code>number</code> | Defaults to 10. if the request has to retry because of a 429, it will log the retry attempt as a warning if the Retry-After value is greater than this number. Set to 0 to disable. |
+| [config.migrateFromV3] | <code>boolean</code> | Defaults to false, or to true if the `AIO_STATE_MIGRATE_FROM_V3` environment variable is set to `true`. When enabled, `get` moves keys that are only found in the legacy v3 store (Cosmos DB) to this store, and `delete` also deletes keys in the legacy v3 store. |
 
 <a name="AdobeStateCredentials"></a>
 
